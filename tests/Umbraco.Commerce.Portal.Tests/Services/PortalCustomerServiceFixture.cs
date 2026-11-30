@@ -1,4 +1,8 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Security;
@@ -25,6 +29,15 @@ internal sealed class PortalCustomerServiceFixture
 
     public PortalCustomerServiceFixture()
     {
+        SignInManager = new Mock<SignInManager<MemberIdentityUser>>(
+            UserManager.Object,
+            Mock.Of<IHttpContextAccessor>(),
+            Mock.Of<IUserClaimsPrincipalFactory<MemberIdentityUser>>(),
+            null!,
+            Mock.Of<ILogger<SignInManager<MemberIdentityUser>>>(),
+            Mock.Of<IAuthenticationSchemeProvider>(),
+            Mock.Of<IUserConfirmation<MemberIdentityUser>>());
+
         UowProvider
             .Setup(x => x.ExecuteAsync(It.IsAny<Func<IUnitOfWork, Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<IUnitOfWork, Task> action, CancellationToken _) => action(Uow.Object));
@@ -72,6 +85,11 @@ internal sealed class PortalCustomerServiceFixture
 
     public Mock<IMemberManager> MemberManager { get; } = new();
 
+    public Mock<UserManager<MemberIdentityUser>> UserManager { get; } = new(
+        Mock.Of<IUserStore<MemberIdentityUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
+
+    public Mock<SignInManager<MemberIdentityUser>> SignInManager { get; }
+
     public Mock<IUnitOfWork> Uow { get; } = new();
 
     public List<CustomerAddress> Addresses { get; } = [];
@@ -115,7 +133,9 @@ internal sealed class PortalCustomerServiceFixture
         CommerceApi.Object,
         UowProvider.Object,
         MemberService.Object,
-        MemberManager.Object);
+        MemberManager.Object,
+        UserManager.Object,
+        SignInManager.Object);
 
     public async Task<Customer> CreateCustomerAsync(string email, string firstName = "", string lastName = "", Guid? memberKey = null, bool imported = false, Guid? storeId = null)
     {

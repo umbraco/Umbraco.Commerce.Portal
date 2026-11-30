@@ -15,6 +15,14 @@
 	var addressBook = new AddressBook(Array.Empty<AddressBookEntry>(), Array.Empty<AddressBookEntry>());
 	var isEditingAddress = false;
 
+	// A link sent to a new email address opens this page with the address and token to confirm
+	var confirmEmailChangeModel = new ConfirmEmailChangeModel
+	{
+		Email = Context.Request.Query["email"].ToString(),
+		Token = Context.Request.Query["token"].ToString(),
+	};
+	var isConfirmEmailChangeView = !string.IsNullOrEmpty(confirmEmailChangeModel.Email) && !string.IsNullOrEmpty(confirmEmailChangeModel.Token);
+
 	var context = await PortalCustomerService.GetCurrentAsync(store.Id);
 	if (context != null)
 	{
@@ -75,6 +83,35 @@ $"{UmbracoCommercePortalConstants.UmbracoCommercePortalViewPath}/Partials/Umbrac
 		Umbraco.GetDictionaryValueOrDefault(UmbracoCommercePortalConstants.Localization.AccountEntries.ManageAccountDetails.Key, UmbracoCommercePortalConstants.Localization.AccountEntries.ManageAccountDetails.DefaultValue)))
 
 <div class="main__content" id="mainContent">
+	@if (isConfirmEmailChangeView)
+	{
+		<!-- Confirm new email address -->
+		@using (Html.BeginUmbracoForm("ConfirmEmailChange", "UmbracoCommercePortalAccountSurface", FormMethod.Post, new { @class = "form" }))
+		{
+			<div class="form__section">
+				<h3 class="form__section-title">
+					@Localize(UmbracoCommercePortalConstants.Localization.AuthEntries.ConfirmEmailAddress)
+				</h3>
+
+				<input type="hidden" asp-for="@confirmEmailChangeModel.Email" />
+				<input type="hidden" asp-for="@confirmEmailChangeModel.Token" />
+
+				<p>@Localize(UmbracoCommercePortalConstants.Localization.AuthEntries.PleaseConfirmEmailChange)</p>
+				<p><strong>@confirmEmailChangeModel.Email</strong></p>
+
+				<div class="auth__field">
+					<div class="auth__error">
+						@Html.ValidationSummary()
+					</div>
+				</div>
+
+				<div class="form__actions">
+					<button type="submit" class="button button--primary ucp-bg-color">@Localize(UmbracoCommercePortalConstants.Localization.AuthEntries.ConfirmEmailAddress)</button>
+				</div>
+			</div>
+		}
+	}
+
 	<!-- Personal Information -->
 	@using (Html.BeginUmbracoForm("UpdateAccount", "UmbracoCommercePortalAccountSurface", FormMethod.Post, new { @class = "form" }))
 	{

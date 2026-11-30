@@ -5,6 +5,7 @@ using Umbraco.Commerce.Common.Pipelines.Tasks;
 using Umbraco.Commerce.Core.Api;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Extensions;
+using Umbraco.Commerce.Portal.Services;
 
 namespace Umbraco.Commerce.Portal.Pipeline.Tasks;
 
@@ -80,6 +81,8 @@ internal class ConfigureUmbracoCommercePortalStoreTask(IUmbracoCommerceApi comme
 
                 uow.Complete();
             }, cancellationToken);
+
+        await PortalEmailTemplates.EnsureConfirmEmailChangeTemplateAsync(commerceApi, args.Model.Store.Id, cancellationToken);
 
         return Ok();
     }

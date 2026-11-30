@@ -19,6 +19,11 @@ public static class UmbracoCommercePortalConstants
             "UmbracoCommercePortal-ResetPassword",
             "Umbraco Commerce Portal - Reset Password",
             "~/Views/Templates/Email/UmbracoCommercePortalResetPasswordEmail.cshtml");
+
+        public static EmailTemplate ConfirmEmailChangeEmailTemplate => new(
+            "UmbracoCommercePortal-ConfirmEmailChange",
+            "Umbraco Commerce Portal - Confirm Email Address",
+            "~/Views/Templates/Email/UmbracoCommercePortalConfirmEmailChangeEmail.cshtml");
     }
 
     public static class DataTypes
@@ -194,6 +199,16 @@ public static class UmbracoCommercePortalConstants
             public static LocalizationEntry MemberCurrentPasswordIncorrect => new("UmbracoCommercePortal.Auth.MemberCurrentPasswordIncorrect", "The current password is incorrect");
 
             public static LocalizationEntry MemberPasswordChanged => new("UmbracoCommercePortal.Auth.MemberPasswordChanged", "Password changed");
+
+            public static LocalizationEntry EmailChangeConfirmationSent => new("UmbracoCommercePortal.Auth.EmailChangeConfirmationSent", "Member account updated. We've sent a link to your new email address. Your email address changes once you confirm it.");
+
+            public static LocalizationEntry EmailChangeLinkSent => new("UmbracoCommercePortal.Auth.EmailChangeLinkSent", "We've sent a link to your new email address. Your email address changes once you confirm it.");
+
+            public static LocalizationEntry EmailChangeConfirmed => new("UmbracoCommercePortal.Auth.EmailChangeConfirmed", "Your new email address has been confirmed.");
+
+            public static LocalizationEntry PleaseConfirmEmailChange => new("UmbracoCommercePortal.Auth.PleaseConfirmEmailChange", "Please confirm your new email address by clicking the button below");
+
+            public static LocalizationEntry ConfirmEmailAddress => new("UmbracoCommercePortal.Auth.ConfirmEmailAddress", "Confirm Email Address");
 
             public static LocalizationEntry EmailInUse => new("UmbracoCommercePortal.Auth.EmailInUse", "This email address is already in use.");
 
