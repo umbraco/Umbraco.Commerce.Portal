@@ -11,7 +11,9 @@ public static class PortalMemberExtensions
         ArgumentNullException.ThrowIfNull(member, nameof(member));
         return new AccountModel
         {
+#pragma warning disable CS0618 // Still filled in for consumers that read the obsolete property
             Id = member.Key,
+#pragma warning restore CS0618
             Email = member.Email,
             FirstName = member.GetValue<string>(UmbracoCommercePortalConstants.ContentTypes.MemberTypeAliases.FirstName) ?? string.Empty,
             LastName = member.GetValue<string>(UmbracoCommercePortalConstants.ContentTypes.MemberTypeAliases.LastName) ?? string.Empty,
@@ -23,7 +25,9 @@ public static class PortalMemberExtensions
         ArgumentNullException.ThrowIfNull(member, nameof(member));
         return new BillingInformationModel
         {
+#pragma warning disable CS0618 // Still filled in for consumers that read the obsolete property
             Id = member.Key,
+#pragma warning restore CS0618
             Country = member.GetValue<string>(UmbracoCommercePortalConstants.ContentTypes.MemberTypeAliases.Country) ?? string.Empty,
             Street = member.GetValue<string>(UmbracoCommercePortalConstants.ContentTypes.MemberTypeAliases.Street) ?? string.Empty,
             City = member.GetValue<string>(UmbracoCommercePortalConstants.ContentTypes.MemberTypeAliases.City) ?? string.Empty,
