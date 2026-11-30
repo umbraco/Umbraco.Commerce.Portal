@@ -5,6 +5,7 @@ namespace Umbraco.Commerce.Portal.Models;
 
 public class AccountModel
 {
+    [Obsolete("No longer used; the signed-in member is used. Will be removed in v20.0.0")]
     public Guid Id { get; set; }
 
     [Required]
@@ -20,6 +21,7 @@ public class AccountModel
 
 public class BillingInformationModel
 {
+    [Obsolete("No longer used; the signed-in member is used. Will be removed in v20.0.0")]
     public Guid Id { get; set; }
 
     [Required]

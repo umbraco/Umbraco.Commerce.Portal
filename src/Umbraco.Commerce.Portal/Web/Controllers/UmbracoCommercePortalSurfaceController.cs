@@ -123,18 +123,20 @@ public class UmbracoCommercePortalSurfaceController : SurfaceController
             await _signInManager.SignOutAsync();
         }
 
-        var store = CurrentPage.GetStore();
-        await EventBus.DispatchAsync(new OnLogoutNotification(member, store.Id));
+        await DispatchLogoutNotificationAsync(member);
 
         TempData["LogoutSuccess"] = true;
 
-        if (logoutModel.RedirectUrl.IsNullOrWhiteSpace() == false)
+        if (logoutModel.RedirectUrl.IsNullOrWhiteSpace() == false && Url.IsLocalUrl(logoutModel.RedirectUrl))
         {
-            return Redirect(logoutModel.RedirectUrl!);
+            return LocalRedirect(logoutModel.RedirectUrl!);
         }
 
         return RedirectToCurrentUmbracoPage();
     }
+
+    internal virtual Task DispatchLogoutNotificationAsync(Umbraco.Cms.Core.Models.IMember? member)
+        => EventBus.DispatchAsync(new OnLogoutNotification(member, CurrentPage.GetStore().Id));
 
     [HttpPost]
     public async Task<IActionResult> ResetPassword(ResetPasswordModel resetPasswordModel)
