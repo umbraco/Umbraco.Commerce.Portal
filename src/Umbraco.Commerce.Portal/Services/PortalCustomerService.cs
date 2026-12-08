@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
@@ -26,6 +30,8 @@ public class PortalCustomerService
     private readonly IUnitOfWorkProvider _uowProvider;
     private readonly IMemberService _memberService;
     private readonly IMemberManager _memberManager;
+    private readonly UserManager<MemberIdentityUser> _userManager;
+    private readonly SignInManager<MemberIdentityUser> _signInManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PortalCustomerService"/> class.
@@ -35,13 +41,38 @@ public class PortalCustomerService
         IUmbracoCommerceApi commerceApi,
         IUnitOfWorkProvider uowProvider,
         IMemberService memberService,
-        IMemberManager memberManager)
+        IMemberManager memberManager,
+        UserManager<MemberIdentityUser> userManager,
+        SignInManager<MemberIdentityUser> signInManager)
     {
         _customerService = customerService;
         _commerceApi = commerceApi;
         _uowProvider = uowProvider;
         _memberService = memberService;
         _memberManager = memberManager;
+        _userManager = userManager;
+        _signInManager = signInManager;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PortalCustomerService"/> class.
+    /// </summary>
+    [Obsolete("Use the other constructor. Will be removed in v20.0.0")]
+    public PortalCustomerService(
+        ICustomerService customerService,
+        IUmbracoCommerceApi commerceApi,
+        IUnitOfWorkProvider uowProvider,
+        IMemberService memberService,
+        IMemberManager memberManager)
+        : this(
+            customerService,
+            commerceApi,
+            uowProvider,
+            memberService,
+            memberManager,
+            StaticServiceProvider.Instance.GetRequiredService<UserManager<MemberIdentityUser>>(),
+            StaticServiceProvider.Instance.GetRequiredService<SignInManager<MemberIdentityUser>>())
+    {
     }
 
     /// <summary>
@@ -99,7 +130,9 @@ public class PortalCustomerService
     }
 
     /// <summary>
-    /// Updates the customer's details and keeps the member's name and email in step.
+    /// Updates the customer's name and phone number and keeps the member's name in step. A different
+    /// email address isn't applied here: it takes effect once confirmed (see <see cref="RequestEmailChangeAsync"/>).
+    /// Returns <see cref="AccountUpdateStatus.EmailInUse"/>, saving nothing, when the new address is taken.
     /// </summary>
     public virtual async Task<AccountUpdateStatus> UpdateAccountAsync(Guid storeId, IMember member, AccountModel model)
     {
@@ -113,19 +146,9 @@ public class PortalCustomerService
         var lastName = model.LastName.Trim();
         var telephone = model.Telephone?.Trim() ?? string.Empty;
 
-        if (!EmailEquals(member.Email, email) || !EmailEquals(customer.Email, email))
+        if (!EmailEquals(member.Email, email) && await IsEmailInUseAsync(storeId, member, customer, email))
         {
-            IMember? otherMember = _memberService.GetByEmail(email);
-            if (otherMember is not null && otherMember.Key != member.Key)
-            {
-                return AccountUpdateStatus.EmailInUse;
-            }
-
-            CustomerReadOnly? otherCustomer = await FindCustomerByEmailAsync(storeId, email);
-            if (otherCustomer is not null && otherCustomer.Id != customer.Id)
-            {
-                return AccountUpdateStatus.EmailInUse;
-            }
+            return AccountUpdateStatus.EmailInUse;
         }
 
         await _uowProvider.ExecuteAsync(async uow =>
@@ -133,22 +156,125 @@ public class PortalCustomerService
             Customer writable = await customer.AsWritableAsync(uow);
             await writable.SetFirstNameAsync(firstName);
             await writable.SetLastNameAsync(lastName);
-            await writable.SetEmailAsync(email);
             await writable.SetTelephoneAsync(telephone);
             await _customerService.SaveCustomerAsync(writable);
             uow.Complete();
         });
 
         var name = $"{firstName} {lastName}".Trim();
-        if (member.Email != email || member.Name != name)
+        if (member.Name != name)
         {
-            // The username follows the email (SynchronizeMemberUsernameOnEmailUpdateNotificationHandler).
-            member.Email = email;
             member.Name = name;
             _memberService.Save(member);
         }
 
         return AccountUpdateStatus.Success;
+    }
+
+    /// <summary>
+    /// Sends a confirmation link to a new email address for the member. The member's and customer's
+    /// email stay as they are until <see cref="ConfirmEmailChangeAsync"/> is called with the link's token.
+    /// </summary>
+    /// <param name="storeId">The store the customer belongs to.</param>
+    /// <param name="member">The signed-in member.</param>
+    /// <param name="newEmail">The email address to confirm.</param>
+    /// <param name="confirmationPageUrl">The page the link opens; the new address and token are added to its query string.</param>
+    public virtual async Task<EmailChangeRequestStatus> RequestEmailChangeAsync(Guid storeId, IMember member, string newEmail, string confirmationPageUrl)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newEmail);
+        ArgumentException.ThrowIfNullOrWhiteSpace(confirmationPageUrl);
+
+        var email = newEmail.Trim();
+        if (EmailEquals(member.Email, email))
+        {
+            return EmailChangeRequestStatus.Unchanged;
+        }
+
+        CustomerReadOnly customer = await GetOrCreateCustomerAsync(storeId, member);
+        if (await IsEmailInUseAsync(storeId, member, customer, email))
+        {
+            return EmailChangeRequestStatus.EmailInUse;
+        }
+
+        MemberIdentityUser? identity = await _userManager.FindByIdAsync(member.Key.ToString());
+        if (identity is null)
+        {
+            return EmailChangeRequestStatus.SendFailed;
+        }
+
+        // The token is only valid for this member and this address.
+        var token = await _userManager.GenerateChangeEmailTokenAsync(identity, email);
+        var url = QueryHelpers.AddQueryString(confirmationPageUrl, new Dictionary<string, string?>
+        {
+            ["email"] = email,
+            ["token"] = token,
+        });
+
+        await PortalEmailTemplates.EnsureConfirmEmailChangeTemplateAsync(_commerceApi, storeId);
+        EmailTemplateReadOnly template = await _commerceApi.GetEmailTemplateAsync(
+            storeId,
+            UmbracoCommercePortalConstants.EmailTemplates.ConfirmEmailChangeEmailTemplate.Key);
+
+        var sent = await _commerceApi.SendEmailAsync(template, new EmailModel(member.Name ?? email, url, storeId), email, "en-US");
+        return sent ? EmailChangeRequestStatus.ConfirmationSent : EmailChangeRequestStatus.SendFailed;
+    }
+
+    /// <summary>
+    /// Changes the member's and customer's email to a new address, when the token from the confirmation
+    /// link is valid for this member and that address.
+    /// </summary>
+    public virtual async Task<EmailChangeStatus> ConfirmEmailChangeAsync(Guid storeId, IMember member, string newEmail, string token)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var email = newEmail?.Trim();
+        if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(token))
+        {
+            return EmailChangeStatus.InvalidOrExpiredLink;
+        }
+
+        MemberIdentityUser? identity = await _userManager.FindByIdAsync(member.Key.ToString());
+        if (identity is null)
+        {
+            return EmailChangeStatus.InvalidOrExpiredLink;
+        }
+
+        // The address may have been taken since the link was sent.
+        CustomerReadOnly customer = await GetOrCreateCustomerAsync(storeId, member);
+        if (!EmailEquals(member.Email, email) && await IsEmailInUseAsync(storeId, member, customer, email))
+        {
+            return EmailChangeStatus.EmailInUse;
+        }
+
+        // Checks the token against this member and address, then updates the member's email.
+        // The username follows the email (SynchronizeMemberUsernameOnEmailUpdateNotificationHandler).
+        IdentityResult result = await _userManager.ChangeEmailAsync(identity, email, token);
+        if (!result.Succeeded)
+        {
+            return EmailChangeStatus.InvalidOrExpiredLink;
+        }
+
+        // Changing the email rotates the member's security stamp, which would end the current session.
+        // Reissue the sign-in for the member who is signed in now.
+        MemberIdentityUser? current = await _memberManager.GetCurrentMemberAsync();
+        if (current is not null && current.Key == member.Key)
+        {
+            // Reload so the new sign-in carries the updated username and email.
+            MemberIdentityUser refreshed = await _userManager.FindByIdAsync(member.Key.ToString()) ?? identity;
+            await _signInManager.RefreshSignInAsync(refreshed);
+        }
+
+        // If saving the customer fails from here, ResolveCustomerAsync re-syncs its email on the next visit.
+        await _uowProvider.ExecuteAsync(async uow =>
+        {
+            Customer writable = await customer.AsWritableAsync(uow);
+            await writable.SetEmailAsync(email);
+            await _customerService.SaveCustomerAsync(writable);
+            uow.Complete();
+        });
+
+        return EmailChangeStatus.Success;
     }
 
     /// <summary>
@@ -549,6 +675,18 @@ public class PortalCustomerService
             : await _commerceApi.GetCountryAsync(storeId, value.Trim());
 
         return country is not null && country.StoreId == storeId ? country : null;
+    }
+
+    private async Task<bool> IsEmailInUseAsync(Guid storeId, IMember member, CustomerReadOnly customer, string email)
+    {
+        IMember? otherMember = _memberService.GetByEmail(email);
+        if (otherMember is not null && otherMember.Key != member.Key)
+        {
+            return true;
+        }
+
+        CustomerReadOnly? otherCustomer = await FindCustomerByEmailAsync(storeId, email);
+        return otherCustomer is not null && otherCustomer.Id != customer.Id;
     }
 
     private async Task<CustomerReadOnly?> FindCustomerByEmailAsync(Guid storeId, string email)

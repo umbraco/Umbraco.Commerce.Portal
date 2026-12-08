@@ -25,6 +25,16 @@ public class AccountModel
     public string? Telephone { get; set; }
 }
 
+public class ConfirmEmailChangeModel
+{
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    public string Token { get; set; } = string.Empty;
+}
+
 [Obsolete("Billing details now live in the customer's address book (AddressBookAddressModel). Will be removed in v21.0.0")]
 public class BillingInformationModel
 {

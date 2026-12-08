@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Identity;
 using Moq;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Security;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Portal.Models;
 using Umbraco.Commerce.Portal.Services;
@@ -15,7 +17,7 @@ public class PortalCustomerServiceAccountAndOrderTests
     public PortalCustomerServiceAccountAndOrderTests() => _service = _fixture.CreateService();
 
     [Fact]
-    public async Task UpdateAccountAsync_WhenDetailsChange_UpdatesTheCustomerAndTheMember()
+    public async Task UpdateAccountAsync_WhenDetailsChange_UpdatesTheCustomerAndTheMemberName()
     {
         Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
         Customer customer = await LinkCustomerAsync(member.Object);
@@ -24,18 +26,249 @@ public class PortalCustomerServiceAccountAndOrderTests
         {
             FirstName = " Augusta ",
             LastName = "Byron",
-            Email = "augusta@example.com",
+            Email = "ada@example.com",
             Telephone = "+45 12 34 56 78",
         });
 
         Assert.Equal(AccountUpdateStatus.Success, status);
         Assert.Equal("Augusta", customer.FirstName);
         Assert.Equal("Byron", customer.LastName);
-        Assert.Equal("augusta@example.com", customer.Email);
         Assert.Equal("+45 12 34 56 78", customer.Telephone);
-        Assert.Equal("augusta@example.com", member.Object.Email);
         Assert.Equal("Augusta Byron", member.Object.Name);
         _fixture.MemberService.Verify(x => x.Save(member.Object, It.IsAny<int>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateAccountAsync_WhenTheEmailIsDifferent_KeepsTheCurrentEmailOnTheCustomerAndTheMember()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+
+        AccountUpdateStatus status = await _service.UpdateAccountAsync(StoreId, member.Object, new AccountModel
+        {
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Email = "augusta@example.com",
+        });
+
+        Assert.Equal(AccountUpdateStatus.Success, status);
+        Assert.Equal("ada@example.com", customer.Email);
+        Assert.Equal("ada@example.com", member.Object.Email);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_WhenTheAddressIsFree_SendsTheLinkToTheNewAddressAndKeepsTheCurrentEmail()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        _fixture.UserManager.Setup(x => x.GenerateChangeEmailTokenAsync(identity, "augusta@example.com")).ReturnsAsync("the token");
+        await SetupTemplateAndSendAsync(sent: true);
+
+        EmailChangeRequestStatus status = await _service.RequestEmailChangeAsync(StoreId, member.Object, " augusta@example.com ", "https://shop.test/my-account/");
+
+        Assert.Equal(EmailChangeRequestStatus.ConfirmationSent, status);
+        Assert.Equal("ada@example.com", customer.Email);
+        Assert.Equal("ada@example.com", member.Object.Email);
+        _fixture.CommerceApi.Verify(
+            x => x.SendEmailAsync(
+                It.IsAny<EmailTemplateReadOnly>(),
+                It.Is<EmailModel>(m => m.Url == "https://shop.test/my-account/?email=augusta@example.com&token=the%20token" && m.StoreId == StoreId),
+                "augusta@example.com",
+                It.IsAny<string>()),
+            Times.Once);
+        _fixture.CommerceApi.Verify(
+            x => x.SendEmailAsync(It.IsAny<EmailTemplateReadOnly>(), It.IsAny<EmailModel>(), "ada@example.com", It.IsAny<string>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_WhenTheEmailSendFails_ReportsItAndKeepsTheCurrentEmail()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+        SetupIdentity(member.Object);
+        await SetupTemplateAndSendAsync(sent: false);
+
+        EmailChangeRequestStatus status = await _service.RequestEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "https://shop.test/my-account/");
+
+        Assert.Equal(EmailChangeRequestStatus.SendFailed, status);
+        Assert.Equal("ada@example.com", customer.Email);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_WhenAnotherMemberUsesTheEmail_RefusesAndSendsNothing()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await LinkCustomerAsync(member.Object);
+        Mock<IMember> other = CreateMember("taken@example.com");
+        _fixture.MemberService.Setup(x => x.GetByEmail("taken@example.com")).Returns(other.Object);
+        SetupIdentity(member.Object);
+        await SetupTemplateAndSendAsync(sent: true);
+
+        EmailChangeRequestStatus status = await _service.RequestEmailChangeAsync(StoreId, member.Object, "taken@example.com", "https://shop.test/my-account/");
+
+        Assert.Equal(EmailChangeRequestStatus.EmailInUse, status);
+        _fixture.CommerceApi.Verify(x => x.SendEmailAsync(It.IsAny<EmailTemplateReadOnly>(), It.IsAny<EmailModel>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_WhenAGuestCustomerUsesTheEmail_RefusesAndSendsNothing()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await LinkCustomerAsync(member.Object);
+        Customer guest = await _fixture.CreateCustomerAsync("guest@example.com");
+        _fixture.CustomerService.Setup(x => x.GetCustomersByEmailAsync("guest@example.com")).ReturnsAsync([guest]);
+        SetupIdentity(member.Object);
+        await SetupTemplateAndSendAsync(sent: true);
+
+        EmailChangeRequestStatus status = await _service.RequestEmailChangeAsync(StoreId, member.Object, "guest@example.com", "https://shop.test/my-account/");
+
+        Assert.Equal(EmailChangeRequestStatus.EmailInUse, status);
+        _fixture.CommerceApi.Verify(x => x.SendEmailAsync(It.IsAny<EmailTemplateReadOnly>(), It.IsAny<EmailModel>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RequestEmailChangeAsync_WhenTheEmailIsTheCurrentOne_SendsNothing()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await SetupTemplateAndSendAsync(sent: true);
+
+        EmailChangeRequestStatus status = await _service.RequestEmailChangeAsync(StoreId, member.Object, "ADA@example.com", "https://shop.test/my-account/");
+
+        Assert.Equal(EmailChangeRequestStatus.Unchanged, status);
+        _fixture.CommerceApi.Verify(x => x.SendEmailAsync(It.IsAny<EmailTemplateReadOnly>(), It.IsAny<EmailModel>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WithAValidToken_ChangesTheMemberAndTheCustomerEmail()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        _fixture.UserManager.Setup(x => x.ChangeEmailAsync(identity, "augusta@example.com", "the token")).ReturnsAsync(IdentityResult.Success);
+
+        EmailChangeStatus status = await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "the token");
+
+        Assert.Equal(EmailChangeStatus.Success, status);
+        Assert.Equal("augusta@example.com", customer.Email);
+        _fixture.UserManager.Verify(x => x.ChangeEmailAsync(identity, "augusta@example.com", "the token"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WithAValidToken_RefreshesTheSignInOfTheSignedInMember()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        var reloaded = MemberIdentityUser.CreateNew("augusta@example.com", "augusta@example.com", "ucpMember", true, "Ada Lovelace");
+        _fixture.UserManager.SetupSequence(x => x.FindByIdAsync(member.Object.Key.ToString())).ReturnsAsync(identity).ReturnsAsync(reloaded);
+        _fixture.MemberManager.Setup(x => x.GetCurrentMemberAsync()).ReturnsAsync(identity);
+        _fixture.UserManager.Setup(x => x.ChangeEmailAsync(identity, "augusta@example.com", "the token")).ReturnsAsync(IdentityResult.Success);
+
+        await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "the token");
+
+        _fixture.SignInManager.Verify(x => x.RefreshSignInAsync(reloaded), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WhenTheMemberIsNotTheSignedInOne_DoesNotRefreshTheSignIn()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        _fixture.MemberManager.Setup(x => x.GetCurrentMemberAsync()).ReturnsAsync(MemberIdentityUser.CreateNew("bob@example.com", "bob@example.com", "ucpMember", true, "Bob"));
+        _fixture.UserManager.Setup(x => x.ChangeEmailAsync(identity, "augusta@example.com", "the token")).ReturnsAsync(IdentityResult.Success);
+
+        await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "the token");
+
+        _fixture.SignInManager.Verify(x => x.RefreshSignInAsync(It.IsAny<MemberIdentityUser>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WithATokenThatDoesNotMatch_DoesNotRefreshTheSignIn()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        _fixture.MemberManager.Setup(x => x.GetCurrentMemberAsync()).ReturnsAsync(identity);
+        _fixture.UserManager
+            .Setup(x => x.ChangeEmailAsync(identity, "augusta@example.com", "bad"))
+            .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "InvalidToken" }));
+
+        await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "bad");
+
+        _fixture.SignInManager.Verify(x => x.RefreshSignInAsync(It.IsAny<MemberIdentityUser>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WithATokenThatDoesNotMatch_ChangesNothing()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+        MemberIdentityUser identity = SetupIdentity(member.Object);
+        _fixture.UserManager
+            .Setup(x => x.ChangeEmailAsync(identity, "augusta@example.com", "someone else's token"))
+            .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "InvalidToken" }));
+
+        EmailChangeStatus status = await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "someone else's token");
+
+        Assert.Equal(EmailChangeStatus.InvalidOrExpiredLink, status);
+        Assert.Equal("ada@example.com", customer.Email);
+        Assert.Empty(_fixture.SavedCustomers);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailChangeAsync_WhenTheAddressWasTakenInTheMeantime_ChangesNothing()
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        Customer customer = await LinkCustomerAsync(member.Object);
+        SetupIdentity(member.Object);
+        Mock<IMember> other = CreateMember("augusta@example.com");
+        _fixture.MemberService.Setup(x => x.GetByEmail("augusta@example.com")).Returns(other.Object);
+
+        EmailChangeStatus status = await _service.ConfirmEmailChangeAsync(StoreId, member.Object, "augusta@example.com", "the token");
+
+        Assert.Equal(EmailChangeStatus.EmailInUse, status);
+        Assert.Equal("ada@example.com", customer.Email);
+        _fixture.UserManager.Verify(x => x.ChangeEmailAsync(It.IsAny<MemberIdentityUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("", "the token")]
+    [InlineData("augusta@example.com", "")]
+    public async Task ConfirmEmailChangeAsync_WhenTheLinkIsIncomplete_ChangesNothing(string email, string token)
+    {
+        Mock<IMember> member = CreateMember("ada@example.com", "Ada Lovelace");
+        SetupIdentity(member.Object);
+
+        EmailChangeStatus status = await _service.ConfirmEmailChangeAsync(StoreId, member.Object, email, token);
+
+        Assert.Equal(EmailChangeStatus.InvalidOrExpiredLink, status);
+        _fixture.UserManager.Verify(x => x.ChangeEmailAsync(It.IsAny<MemberIdentityUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    private MemberIdentityUser SetupIdentity(IMember member)
+    {
+        var identity = MemberIdentityUser.CreateNew(member.Email, member.Email, "ucpMember", true, member.Name);
+        identity.Key = member.Key;
+        _fixture.UserManager.Setup(x => x.FindByIdAsync(member.Key.ToString())).ReturnsAsync(identity);
+        return identity;
+    }
+
+    private async Task SetupTemplateAndSendAsync(bool sent)
+    {
+        var definition = UmbracoCommercePortalConstants.EmailTemplates.ConfirmEmailChangeEmailTemplate;
+        EmailTemplate template = await EmailTemplate.CreateAsync(_fixture.Uow.Object, StoreId, definition.Key, definition.Name);
+        _fixture.CommerceApi
+            .Setup(x => x.EmailTemplateExistsAsync(StoreId, UmbracoCommercePortalConstants.EmailTemplates.ConfirmEmailChangeEmailTemplate.Key))
+            .ReturnsAsync(true);
+        _fixture.CommerceApi
+            .Setup(x => x.GetEmailTemplateAsync(StoreId, UmbracoCommercePortalConstants.EmailTemplates.ConfirmEmailChangeEmailTemplate.Key))
+            .ReturnsAsync(template.AsReadOnly());
+        _fixture.CommerceApi
+            .Setup(x => x.SendEmailAsync(It.IsAny<EmailTemplateReadOnly>(), It.IsAny<EmailModel>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(sent);
     }
 
     [Fact]
