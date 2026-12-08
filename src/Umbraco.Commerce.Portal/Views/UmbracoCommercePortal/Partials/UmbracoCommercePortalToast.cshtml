@@ -6,7 +6,7 @@
 </div>
 
 <script>
-    showToast('@Model.Message', '@Model.Type');
+    showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Message)), @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Type)));
 
     function showToast(message, type, duration = 5000) {
       const toast = document.getElementById("toast");

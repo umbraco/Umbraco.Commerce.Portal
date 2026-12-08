@@ -14,6 +14,7 @@ public class UmbracoCommercePortalAccountSurfaceControllerTests
 
     [Theory]
     [InlineData(nameof(UmbracoCommercePortalAccountSurfaceController.UpdateAccount))]
+    [InlineData(nameof(UmbracoCommercePortalAccountSurfaceController.ConfirmEmailChange))]
     [InlineData(nameof(UmbracoCommercePortalAccountSurfaceController.SaveAddress))]
     [InlineData(nameof(UmbracoCommercePortalAccountSurfaceController.SetDefaultAddress))]
     [InlineData(nameof(UmbracoCommercePortalAccountSurfaceController.DeleteAddress))]
@@ -28,6 +29,7 @@ public class UmbracoCommercePortalAccountSurfaceControllerTests
 
     [Theory]
     [InlineData(typeof(AccountModel))]
+    [InlineData(typeof(ConfirmEmailChangeModel))]
     [InlineData(typeof(ChangePasswordModel))]
     [InlineData(typeof(AddressBookAddressModel))]
     public void FormModel_WhenInspected_HasNoUsableMemberOrCustomerId(Type model)

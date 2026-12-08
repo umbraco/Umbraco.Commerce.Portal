@@ -1,6 +1,6 @@
 {
   "name": "umbraco-commerce-portal",
-  "version": "19.0.0-rc.1",
+  "version": "19.0.0-rc.2",
   "description": "A ready made customer portal for Umbraco Commerce",
   "main": "./src/index.ts",
   "type": "module",

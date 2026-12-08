@@ -164,13 +164,14 @@ public class UmbracoCommercePortalSurfaceController : SurfaceController
 
         TempData["LogoutSuccess"] = true;
 
-        if (logoutModel.RedirectUrl.IsNullOrWhiteSpace() == false)
-        {
-            return Redirect(logoutModel.RedirectUrl!);
-        }
-
-        return RedirectToCurrentUmbracoPage();
+        return RedirectToLocalUrl(logoutModel.RedirectUrl) ?? RedirectToCurrentUmbracoPage();
     }
+
+    /// <summary>
+    /// Redirects to the given URL only when it's a local URL of this site; otherwise returns <c>null</c>.
+    /// </summary>
+    internal IActionResult? RedirectToLocalUrl(string? url)
+        => !string.IsNullOrWhiteSpace(url) && Url.IsLocalUrl(url) ? LocalRedirect(url) : null;
 
     [HttpPost]
     public async Task<IActionResult> ResetPassword(ResetPasswordModel resetPasswordModel)
