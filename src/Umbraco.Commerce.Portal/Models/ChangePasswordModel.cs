@@ -5,6 +5,7 @@ namespace Umbraco.Commerce.Portal.Models;
 
 public class ChangePasswordModel
 {
+    [Obsolete("No longer used; the signed-in member is used. Will be removed in v20.0.0")]
     public Guid MemberKey { get; set; }
 
     [Required]
