@@ -1,3 +1,4 @@
+@using Umbraco.Commerce.Portal.Web.Controllers
 @using Umbraco.Commerce.Portal.Extensions
 @using Umbraco.Commerce.Portal.Models
 @inject IUmbracoCommerceApi CommerceApi
@@ -6,12 +7,17 @@
 @{
     Layout = "UmbracoCommercePortalManagementLayout.cshtml";
 
-    Context.Request.Query.TryGetValue("orderId", out var orderId);
-
     var store = Model.GetStore();
     var portalContainerPage = Model.GetPortalContainerPage();
 
-    var order = await CommerceApi.GetOrderAsync(Guid.Parse(orderId!));
+    // The page controller only passes on an order that belongs to the signed-in member
+    var order = ViewData[UcpPortalOrderDetailsPageController.OrderViewDataKey] as OrderReadOnly;
+    if (order == null)
+    {
+        Context.Response.StatusCode = 404;
+        return;
+    }
+
     var orderStatus = await CommerceApi.GetOrderStatusAsync(order.OrderStatusId);
     var paymentMethod = await CommerceApi.GetPaymentMethodAsync(order.PaymentInfo.PaymentMethodId!.Value);
     var orderPropertyConfig = await CommerceApi.GetOrderPropertyConfigAsync(store.Alias);
