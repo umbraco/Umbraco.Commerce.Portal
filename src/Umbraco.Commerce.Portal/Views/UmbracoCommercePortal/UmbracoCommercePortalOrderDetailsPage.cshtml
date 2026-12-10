@@ -1,4 +1,3 @@
-@using Umbraco.Commerce.Portal.Web.Controllers
 @using Umbraco.Commerce.Portal.Extensions
 @using Umbraco.Commerce.Portal.Models
 @inject IUmbracoCommerceApi CommerceApi
@@ -7,17 +6,12 @@
 @{
     Layout = "UmbracoCommercePortalManagementLayout.cshtml";
 
+    Context.Request.Query.TryGetValue("orderId", out var orderId);
+
     var store = Model.GetStore();
     var portalContainerPage = Model.GetPortalContainerPage();
 
-    // The page controller only passes on an order that belongs to the signed-in member
-    var order = ViewData[UcpPortalOrderDetailsPageController.OrderViewDataKey] as OrderReadOnly;
-    if (order == null)
-    {
-        Context.Response.StatusCode = 404;
-        return;
-    }
-
+    var order = await CommerceApi.GetOrderAsync(Guid.Parse(orderId!));
     var orderStatus = await CommerceApi.GetOrderStatusAsync(order.OrderStatusId);
     var paymentMethod = await CommerceApi.GetPaymentMethodAsync(order.PaymentInfo.PaymentMethodId!.Value);
     var orderPropertyConfig = await CommerceApi.GetOrderPropertyConfigAsync(store.Alias);
@@ -25,10 +19,10 @@
     CustomerModel customerModel = order.GetCustomerModel(orderPropertyConfig);
     AddressModel billingAddressModel = order.GetBillingAddressModel(orderPropertyConfig);
     var orderBillingAddress = await order.GetBillingAddressAsync(orderPropertyConfig);
-    billingAddressModel.Country = (await CommerceApi.GetCountryAsync(store.Id, orderBillingAddress.CountryIsoCode)).Name;
+    billingAddressModel.Country = await CommerceApi.GetCountryNameAsync(store.Id, orderBillingAddress);
     AddressModel shippingAddressModel = order.GetShippingAddressModel(orderPropertyConfig);
     var orderShippingAddress = await order.GetShippingAddressAsync(orderPropertyConfig);
-    shippingAddressModel.Country = (await CommerceApi.GetCountryAsync(store.Id, orderBillingAddress.CountryIsoCode)).Name;
+    shippingAddressModel.Country = await CommerceApi.GetCountryNameAsync(store.Id, orderShippingAddress);
 
     bool canCollectBillingInfo = portalContainerPage.Value<bool>("ucpCollectBillingInfo");
     bool canCollectShippingInfo = portalContainerPage.Value<bool>("ucpCollectShippingInfo");

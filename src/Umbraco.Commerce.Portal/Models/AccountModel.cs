@@ -5,7 +5,7 @@ namespace Umbraco.Commerce.Portal.Models;
 
 public class AccountModel
 {
-    [Obsolete("No longer used; the signed-in member is used. Will be removed in v20.0.0")]
+    [Obsolete("Account actions now act on the signed-in member; this value is ignored. Will be removed in v21.0.0")]
     public Guid Id { get; set; }
 
     [Required]
@@ -17,11 +17,27 @@ public class AccountModel
 
     [Required]
     public string LastName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the customer's phone number.
+    /// </summary>
+    [Phone]
+    public string? Telephone { get; set; }
 }
 
+public class ConfirmEmailChangeModel
+{
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    public string Token { get; set; } = string.Empty;
+}
+
+[Obsolete("Billing details now live in the customer's address book (AddressBookAddressModel). Will be removed in v21.0.0")]
 public class BillingInformationModel
 {
-    [Obsolete("No longer used; the signed-in member is used. Will be removed in v20.0.0")]
     public Guid Id { get; set; }
 
     [Required]

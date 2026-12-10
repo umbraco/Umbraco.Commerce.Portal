@@ -10,6 +10,8 @@ Umbraco Commerce Portal is an add-on package for Umbraco Commerce, providing cus
 
 To install the customer portal, access the `Umbraco Commerce Portal` dashboard from the `Settings` section of the backoffice, and select the root node for the portal nodes to be installed under.
 
+The portal pages are created unpublished. Review their settings, then publish them.
+
 ![install-dashboard](./assets/install-dashboard.png)
 
 ![installation-root-node](./assets/installation-root-node.png)
@@ -42,21 +44,25 @@ The portal management area is a secure location only accessible to members of ty
 
 Within their private space, they are able to manage their account details and view order history.
 
-My acount section offers support for handling personal information, update billing information or change password.
+The My Account section lets members edit their personal information (name, email and phone number), manage an address book of billing and shipping addresses, and change their password.
+
+Profile details and addresses are stored on the member's Umbraco Commerce customer for the current store, not on the member. Portal creates or links that customer the first time the member signs in or registers. Addresses from finalized orders appear in the address book automatically.
+
+Older versions stored the profile in properties of the `ucpMember` member type (`ucpMemberFirstName`, `ucpMemberLastName`, `ucpMemberCountry`, `ucpMemberStreet`, `ucpMemberCity`, `ucpMemberState`, `ucpZipCode`). Portal copies these onto the customer once, on the member's first visit, and no longer writes them. The properties and the member type are left in place.
 
 ![my-account](./assets/my-account.png)
 
-Under `Order History` the customer can review it's past orders and their details. These views are only with read-only purposes.
+Under `Order History` the customer can review their past orders and their details. These views are only with read-only purposes.
 
 ![order-history](./assets/order-history.png)
 
 ## Working locally
 
 To fork and build your own Commerce Portal package, you will need:
-* .NET 9.0 SDK or newer
-* Umbraco 16.0.0 or newer
-* Umbraco Commerce 16.0.0 or newer
-* NodeJS 20+ for frontend development. Open `/src/Umbraco.Commerce.Portal/Client` folder and run `npm install; npm run build`
+* .NET 11 SDK (see `global.json`)
+* Umbraco 19.0.0 or newer
+* Umbraco Commerce 19.0.0 or newer
+* NodeJS 24.13+ for frontend development. Open `/src/Umbraco.Commerce.Portal/Client` folder and run `npm install; npm run build`
 
 ## Raising an Issue
 

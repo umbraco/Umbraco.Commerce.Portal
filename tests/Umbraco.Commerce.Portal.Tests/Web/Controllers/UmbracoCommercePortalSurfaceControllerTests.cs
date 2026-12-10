@@ -1,85 +1,71 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Routing;
-using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Moq;
+using Umbraco.Cms.Core.Cache;
+using Umbraco.Cms.Core.Logging;
+using Umbraco.Cms.Core.Routing;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Web.Common.Models;
-using Umbraco.Cms.Web.Website.ActionResults;
+using Umbraco.Cms.Core.Web;
+using Umbraco.Cms.Infrastructure.Persistence;
+using Umbraco.Cms.Web.Common;
 using Umbraco.Cms.Web.Common.Security;
 using Umbraco.Commerce.Core.Api;
+using Umbraco.Commerce.Portal.Services;
 using Umbraco.Commerce.Portal.Web.Controllers;
-using static Umbraco.Commerce.Portal.Tests.Web.Controllers.ControllerTestHelpers;
 
 namespace Umbraco.Commerce.Portal.Tests.Web.Controllers;
 
-public class UmbracoCommercePortalSurfaceControllerTests
+public sealed class UmbracoCommercePortalSurfaceControllerTests : IDisposable
 {
-    [Fact]
-    public async Task Logout_LocalRedirectUrl_RedirectsThere()
+    private readonly UmbracoCommercePortalSurfaceController _controller;
+
+    public UmbracoCommercePortalSurfaceControllerTests()
     {
-        IActionResult result = await CreateController().Logout(new PostRedirectModel { RedirectUrl = "/shop/" });
-
-        Assert.Equal("/shop/", Assert.IsType<LocalRedirectResult>(result).Url);
-    }
-
-    [Theory]
-    [InlineData("https://other.example/path")]
-    [InlineData("//other.example/path")]
-    [InlineData("/\\other.example")]
-    public async Task Logout_RedirectUrlOutsideTheSite_DoesNotRedirectThere(string redirectUrl)
-    {
-        IActionResult result = await CreateController().Logout(new PostRedirectModel { RedirectUrl = redirectUrl });
-
-        Assert.IsType<RedirectToUmbracoPageResult>(result);
-    }
-
-    private TestController CreateController()
-    {
-        var httpContext = new DefaultHttpContext
-        {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "member@example.com")])),
-        };
-        var actionContext = new ActionContext(httpContext, new RouteData(), new ControllerActionDescriptor());
-        return new TestController(
+        _controller = new UmbracoCommercePortalSurfaceController(
+            Mock.Of<IUmbracoContextAccessor>(),
+            Mock.Of<IUmbracoDatabaseFactory>(),
+            null!,
+            AppCaches.NoCache,
+            Mock.Of<IProfilingLogger>(),
+            Mock.Of<IPublishedUrlProvider>(),
             Mock.Of<IMemberSignInManager>(),
             Mock.Of<IMemberManager>(),
             Mock.Of<IMemberService>(),
             Mock.Of<IUmbracoCommerceApi>(),
-            CreateUmbracoHelper())
-        {
-            ControllerContext = new ControllerContext(actionContext),
-            Url = new UrlHelper(actionContext),
-            TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>()),
-        };
+            null!,
+            null!);
+
+        // A real URL helper, so the local URL check is the framework's own.
+        _controller.Url = new UrlHelper(new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor()));
     }
 
-    private sealed class TestController(
-        IMemberSignInManager signInManager,
-        IMemberManager memberManager,
-        IMemberService memberService,
-        IUmbracoCommerceApi commerceApi,
-        Umbraco.Cms.Web.Common.UmbracoHelper umbracoHelper)
-        : UmbracoCommercePortalSurfaceController(
-            ControllerTestHelpers.ContextAccessor,
-            ControllerTestHelpers.DatabaseFactory,
-            ControllerTestHelpers.ServiceCtx,
-            ControllerTestHelpers.Caches,
-            ControllerTestHelpers.Logger,
-            ControllerTestHelpers.UrlProvider,
-            signInManager,
-            memberManager,
-            memberService,
-            commerceApi,
-            umbracoHelper)
+    public void Dispose() => _controller.Dispose();
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/shop/")]
+    [InlineData("/shop/my-account?tab=1")]
+    public void RedirectToLocalUrl_WhenTheUrlIsLocal_RedirectsToIt(string url)
     {
-        protected override Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent? CurrentPage { get; } = Mock.Of<Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>();
+        var result = Assert.IsType<LocalRedirectResult>(_controller.RedirectToLocalUrl(url));
 
-        internal override Task DispatchLogoutNotificationAsync(Umbraco.Cms.Core.Models.IMember? member) => Task.CompletedTask;
+        Assert.Equal(url, result.Url);
     }
+
+    [Theory]
+    [InlineData("https://example.org/")]
+    [InlineData("http://example.org/shop")]
+    [InlineData("//example.org/shop")]
+    [InlineData("/\\example.org")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("shop/my-account")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void RedirectToLocalUrl_WhenTheUrlIsNotLocal_DoesNotRedirect(string? url)
+        => Assert.Null(_controller.RedirectToLocalUrl(url));
 }
